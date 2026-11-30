@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smart PieHOLE · Admin</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%2322c55e'/><circle cx='16' cy='16' r='6' fill='%23111'/></svg>">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div id="login" class="login hidden">
+  <form class="login-card" id="loginForm">
+    <div class="brand big"><span class="logo"></span><div><b>Smart PieHOLE</b><small>Adaptive DNS ad blocker</small></div></div>
+    <label>Username<input name="username" value="admin" autocomplete="username"></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" autofocus></label>
+    <button class="btn primary wide">Log in</button>
+    <p class="err" id="loginErr"></p>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <aside id="sidebar">
+    <div class="brand"><span class="logo"></span><div><b>Smart PieHOLE</b><small id="ver"></small></div></div>
+    <div class="status-line"><span class="dot" id="statusDot"></span><span id="statusText">…</span></div>
+    <nav id="nav"></nav>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn" id="menuBtn" title="Menu">☰</button>
+      <h1 id="pageTitle">Dashboard</h1>
+      <div class="spacer"></div>
+      <span class="chip" id="tempChip" title="CPU temperature"></span>
+      <div class="dropdown" id="blockDrop">
+        <button class="btn" id="blockBtn">Blocking: ON ▾</button>
+        <div class="menu">
+          <a data-sec="10">Disable 10 seconds</a><a data-sec="30">Disable 30 seconds</a>
+          <a data-sec="300">Disable 5 minutes</a><a data-sec="3600">Disable 1 hour</a>
+          <a data-sec="-1">Disable indefinitely</a><hr><a data-sec="0">Enable blocking</a>
+        </div>
+      </div>
+      <button class="btn" id="learnBtn" title="Toggle AI auto-learning">AI: ON</button>
+      <button class="icon-btn" id="themeBtn" title="Light / dark">◐</button>
+      <button class="icon-btn" id="logoutBtn" title="Log out">⏻</button>
+    </header>
+    <div id="messages"></div>
+    <main id="view"></main>
+  </div>
+</div>
+<div id="modal" class="modal hidden"><div class="modal-card"><header><h3 id="modalTitle"></h3><button class="icon-btn" data-close>✕</button></header><div id="modalBody"></div></div></div>
+<div id="toasts"></div>
+<script src="/static/chart.umd.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

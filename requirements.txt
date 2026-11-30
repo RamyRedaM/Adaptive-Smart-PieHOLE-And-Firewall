@@ -1,0 +1,5 @@
+dnslib>=0.9.24
+flask>=3.0
+tldextract>=5.1
+luma.oled>=3.13
+# gpiozero + lgpio come from apt (python3-gpiozero, python3-lgpio) via --system-site-packages

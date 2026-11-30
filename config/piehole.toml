@@ -1,0 +1,55 @@
+# Smart PieHOLE configuration (Raspberry Pi 5)
+# Edit, then: sudo systemctl restart smart-piehole
+
+[dns]
+listen_address   = "0.0.0.0"
+listen_port      = 53
+upstreams        = ["1.1.1.1", "9.9.9.9", "8.8.8.8"]   # tried in order, failover on timeout
+upstream_timeout = 2.0
+block_mode       = "null"        # "null" -> 0.0.0.0 / ::   |  "nxdomain"
+blocked_ttl      = 60
+cache_size       = 20000
+max_cache_ttl    = 3600
+
+[gravity]
+# Primary blocklists. Hosts, plain-domain, "*.domain" and AdBlock "||domain^" formats are all understood.
+sources = [
+  "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+  "https://adaway.org/hosts.txt",
+  "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
+  "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/pro.txt",
+]
+update_time = "03:30"            # daily refresh (local time)
+
+[learning]
+enabled              = true
+auto_block_threshold = 85        # score >= this  -> blocked and added to the list automatically
+suspect_threshold    = 60        # score >= this  -> flagged for review in the dashboard
+strict_mode          = false     # true = also block suspects
+cname_inspection     = true      # block + learn domains that CNAME-cloak to a blocked tracker
+max_learned_per_hour = 200       # safety brake against runaway learning
+protect_top_n        = 10000     # most popular sites are never auto-blocked (only flagged)
+benign_source        = "https://tranco-list.eu/top-1m.csv.zip"
+benign_count         = 100000    # popular domains used as "not ads" training examples
+extra_protected      = ["etisalat.ae", "eand.com", "du.ae", "uaepass.ae", "dubai.ae", "emiratesnbd.com"]
+
+[web]
+host     = "0.0.0.0"
+port     = 8080
+username = "admin"
+password = "change-me"           # CHANGE THIS
+
+[hardware]
+enabled          = true
+led_ok           = 17            # GPIO17 / pin 11  green
+led_block        = 27            # GPIO27 / pin 13  red
+led_learn        = 22            # GPIO22 / pin 15  blue
+button           = 23            # GPIO23 / pin 16  to GND
+oled             = true          # SSD1306 128x64 on I2C-1
+oled_i2c_address = 0x3C
+pause_minutes    = 5
+
+[storage]
+data_dir           = "/var/lib/smart-piehole"
+log_retention_days = 14
+privacy_level      = 0           # 0 show all, 1 hide domains, 2 hide domains+clients, 3 no query log
