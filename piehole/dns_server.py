@@ -62,10 +62,10 @@ class SmartResolver(BaseResolver):
         self.upstream_ms, self.upstream_fail = {}, {}
         engine.listeners.append(lambda ev, d: self.cache.clear() if ev == "list" else None)
 
-    def blocked_reply(self, request):
+    def blocked_reply(self, request, status=""):
         reply = request.reply()
         qtype = QTYPE[request.q.qtype]
-        if self.cfg.block_mode == "nxdomain":
+        if self.cfg.block_mode == "nxdomain" or status == "blocked-bypass":
             reply.header.rcode = RCODE.NXDOMAIN
         elif qtype == "A":
             reply.add_answer(RR(request.q.qname, QTYPE.A, rdata=A("0.0.0.0"), ttl=self.cfg.blocked_ttl))
@@ -129,7 +129,7 @@ class SmartResolver(BaseResolver):
             eng.stats["blocked"] += 1
             eng.emit("blocked", qname)
             self.db.log_query(client, qname, qtype, d.status, d.reason, ms(), "blocked")
-            return self.blocked_reply(request)
+            return self.blocked_reply(request, d.status)
 
         key = (qname, request.q.qtype)
         reply = self.cache.get(key)
@@ -139,7 +139,7 @@ class SmartResolver(BaseResolver):
             self.db.log_query(client, qname, qtype, d.status, d.reason, ms(), "cache", 1)
             return reply
         reply, up = self.forward(request, tcp)
-        if d.status not in ("paused", "client-paused", "allowed-rule", "local"):
+        if d.status not in ("paused", "client-paused", "allowed-rule", "allowed-app", "local"):
             targets = [str(rr.rdata).rstrip(".").lower() for rr in reply.rr if rr.rtype == QTYPE.CNAME]
             hit = eng.cname_hit(qname, targets, client) if targets else None
             if hit:

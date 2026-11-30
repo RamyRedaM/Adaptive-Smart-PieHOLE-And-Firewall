@@ -20,6 +20,10 @@ DEFAULTS = {
         "enabled": True, "led_ok": 17, "led_block": 27, "led_learn": 22, "button": 23,
         "oled": True, "oled_i2c_address": 0x3C, "pause_minutes": 5,
     },
+    "firewall": {
+        "mode": "dns", "bridge": "br0", "pi_ip": "", "enforce_dns": True, "block_doh": True,
+        "block_bypass": True, "exempt_macs": [],
+    },
     "storage": {"data_dir": "/var/lib/smart-piehole", "log_retention_days": 14, "privacy_level": 0},
 }
 

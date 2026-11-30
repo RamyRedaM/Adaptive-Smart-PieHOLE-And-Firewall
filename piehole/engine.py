@@ -8,6 +8,7 @@ from collections import Counter, OrderedDict, deque
 from . import blocklist
 from .classifier import Classifier
 from .policy import Policy
+from .services import BYPASS_CANARIES
 
 log = logging.getLogger("piehole.engine")
 
@@ -154,9 +155,19 @@ class Engine:
     def decide(self, domain, qtype, ip="127.0.0.1", dry=False):
         if self.skip_name(domain):
             return Decision(False, "local")
+        # firewall layer: hard access control, applies even while ad blocking is paused
+        mb = self.policy.mac_blocked(ip)
+        if mb:
+            return Decision(True, "blocked-mac", mb["name"] or mb["mac"])
+        if domain in BYPASS_CANARIES and getattr(self.cfg.firewall, "block_bypass", True):
+            return Decision(True, "blocked-bypass", "encrypted-DNS / private-relay canary")
+        ctx = self.policy.ctx(ip)
+        # per-device app firewall: blocks and curfews also survive ad-blocking pauses
+        app = self.policy.app_hit(domain, ctx)
+        if app and app[0] != "allowed-app":
+            return Decision(True, app[0], app[1])
         if self.paused and not dry:
             return Decision(False, "paused")
-        ctx = self.policy.ctx(ip)
         if self.policy.client_paused(ctx):
             return Decision(False, "client-paused", ctx.label)
         t = self.policy.match_rule("allow", domain, ctx)
@@ -165,9 +176,11 @@ class Engine:
         t = self.policy.match_rule("deny", domain, ctx)
         if t:
             return Decision(True, "blocked-rule", t[3])
-        hit = self.policy.control_hit(domain, ctx)
+        hit = self.policy.control_hit(domain, ctx, services=not app)
         if hit:
             return Decision(True, hit[0], hit[1])
+        if app:  # explicitly allowed app: skip adlists/AI for its own domains
+            return Decision(False, "allowed-app", app[1])
         if not ctx.groups:
             return Decision(False, "no-group")
         if ctx.use_gravity:

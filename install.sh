@@ -14,7 +14,7 @@ grep -q "Raspberry Pi 5" /proc/device-tree/model 2>/dev/null || echo "WARNING: t
 echo "==> Installing system packages"
 apt-get update
 apt-get install -y python3 python3-venv python3-pip python3-gpiozero python3-lgpio python3-pil \
-                   i2c-tools dnsutils libopenjp2-7 curl
+                   i2c-tools dnsutils libopenjp2-7 curl nftables
 
 echo "==> Enabling I2C (for the OLED)"
 if command -v raspi-config >/dev/null; then raspi-config nonint do_i2c 0 || true; fi
@@ -36,7 +36,7 @@ for g in gpio i2c; do getent group $g >/dev/null && usermod -aG $g piehole; done
 echo "==> Copying application to $APP"
 mkdir -p "$APP" "$ETC" "$DATA"
 rm -rf "$APP/piehole"
-cp -r "$SRC/piehole" "$SRC/requirements.txt" "$APP/"
+cp -r "$SRC/piehole" "$SRC/tools" "$SRC/requirements.txt" "$APP/"
 python3 -m venv --system-site-packages "$APP/venv"
 "$APP/venv/bin/pip" install --upgrade pip -q
 "$APP/venv/bin/pip" install -r "$APP/requirements.txt" -q

@@ -33,6 +33,21 @@ def _choice(*opts):
     return f
 
 
+MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
+
+
+def mac(v):
+    v = str(v).strip().lower().replace("-", ":")
+    if not MAC_RE.match(v):
+        raise ValueError(f"invalid MAC address: {v!r} (format aa:bb:cc:dd:ee:ff)")
+    return v
+
+
+def _macs(v):
+    items = [x for x in (v if isinstance(v, list) else str(v).split(",")) if str(x).strip()]
+    return [mac(x) for x in items]
+
+
 def _hhmm(v):
     if not re.match(r"^\d{2}:\d{2}$", str(v)):
         raise ValueError("format HH:MM")
@@ -55,6 +70,12 @@ EDITABLE = {
     "log_retention_days": ("storage", "log_retention_days", _int(1, 365)),
     "update_time": ("gravity", "update_time", _hhmm),
     "pause_minutes": ("hardware", "pause_minutes", _int(1, 240)),
+    "fw_mode": ("firewall", "mode", _choice("dns", "bridge")),
+    "fw_enforce_dns": ("firewall", "enforce_dns", _bool),
+    "fw_block_doh": ("firewall", "block_doh", _bool),
+    "fw_block_bypass": ("firewall", "block_bypass", _bool),
+    "fw_exempt_macs": ("firewall", "exempt_macs", _macs),
+    "fw_pi_ip": ("firewall", "pi_ip", lambda v: str(v).strip()),
 }
 
 

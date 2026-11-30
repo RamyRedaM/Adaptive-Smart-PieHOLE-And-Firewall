@@ -53,7 +53,18 @@ CREATE TABLE IF NOT EXISTS local_dns(
     UNIQUE(name, type, value));
 CREATE TABLE IF NOT EXISTS audit(ts INTEGER, user TEXT, ip TEXT, action TEXT, detail TEXT);
 CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit(ts);
+CREATE TABLE IF NOT EXISTS mac_blocks(
+    id INTEGER PRIMARY KEY, mac TEXT UNIQUE NOT NULL, name TEXT DEFAULT '', comment TEXT DEFAULT '',
+    enabled INTEGER DEFAULT 1, scheduled INTEGER DEFAULT 0, days TEXT DEFAULT '0123456',
+    start TEXT DEFAULT '22:00', end TEXT DEFAULT '06:00',
+    created INTEGER DEFAULT (strftime('%s','now')));
+CREATE TABLE IF NOT EXISTS app_rules(
+    client_id INTEGER NOT NULL, app TEXT NOT NULL, mode TEXT NOT NULL, PRIMARY KEY(client_id, app));
+CREATE TABLE IF NOT EXISTS curfews(
+    client_id INTEGER PRIMARY KEY, start TEXT DEFAULT '22:00', end TEXT DEFAULT '06:00',
+    days TEXT DEFAULT '0123456', enabled INTEGER DEFAULT 1);
 INSERT OR IGNORE INTO groups(id, name, description) VALUES (0, 'Default', 'Every device not assigned to another group');
+INSERT OR IGNORE INTO curfews(client_id) VALUES (0);
 """
 
 

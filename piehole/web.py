@@ -17,7 +17,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from . import __version__, settings
 from .blocklist import suffix_match
 from .netinfo import is_private_mac, system_info
-from .services import SERVICES, catalog
+from .services import CATEGORY_LABELS, SERVICES, catalog
 
 log = logging.getLogger("piehole.web")
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -26,7 +26,8 @@ STATUS_GROUPS = {
     "blocked": "status LIKE 'blocked%'",
     "allowed": "status NOT LIKE 'blocked%'",
     "smart": "status IN ('blocked-learned','blocked-cname','blocked-strict')",
-    "policy": "status IN ('blocked-rule','blocked-service','blocked-schedule')",
+    "policy": "status IN ('blocked-rule','blocked-service','blocked-schedule','blocked-app','blocked-curfew','blocked-mac','blocked-bypass')",
+    "firewall": "status IN ('blocked-app','blocked-curfew','blocked-mac','blocked-bypass')",
     "gravity": "status='blocked-gravity'",
     "suspect": "status='suspect'",
 }
@@ -38,7 +39,7 @@ class ApiError(Exception):
         self.code = code
 
 
-def create_app(cfg, engine, db, frontend=None):
+def create_app(cfg, engine, db, frontend=None, firewall=None):
     app = Flask("smart-piehole", static_folder=None)
     key_path = os.path.join(cfg.storage.data_dir, "secret.key")
     if not os.path.exists(key_path):
@@ -566,7 +567,7 @@ def create_app(cfg, engine, db, frontend=None):
             f"SELECT client, COUNT(*) q, SUM({STATUS_GROUPS['blocked']}) b FROM queries WHERE ts>=? GROUP BY client", (day,))}
         internet_off = {r["target_id"] for r in db.rows(
             "SELECT target_id FROM controls WHERE target_type='client' AND block_all=1 AND scheduled=0 AND enabled=1")}
-        out = []
+        out, active_mb = [], set(pol.active_mac_blocks())
         for d in db.rows("SELECT * FROM devices ORDER BY last_seen DESC"):
             c = pol.find_client(d["ip"])
             d["private_mac"] = is_private_mac(d["mac"]) if d["mac"] else False
@@ -574,6 +575,7 @@ def create_app(cfg, engine, db, frontend=None):
             d["b24"] = (counts.get(d["ip"]) or {}).get("b", 0) or 0
             d["client"] = client_json(c) if c else None
             d["internet_off"] = bool(c and c["id"] in internet_off)
+            d["mac_block"] = next((dict(b, active=b["mac"] in active_mb) for b in pol.mac_blocks if d["mac"] and b["mac"] == d["mac"]), None)
             out.append(d)
         return jsonify(out)
 
@@ -911,16 +913,151 @@ def create_app(cfg, engine, db, frontend=None):
         if info["disk_total"] and info["disk_used"] / info["disk_total"] > 0.9:
             msgs.append(("warning", "Disk is over 90% full. Lower log retention or flush the query log."))
         if engine.paused:
-            msgs.append(("warning", "Blocking is currently DISABLED."))
+            msgs.append(("warning", "Ad blocking is currently DISABLED (MAC blocks and the app firewall still apply)."))
+        if firewall and cfg.firewall.mode == "bridge" and firewall.last_error:
+            msgs.append(("danger", f"Firewall (bridge mode) could not be applied: {firewall.last_error}"))
         return jsonify([{"level": l, "text": t} for l, t in msgs])
 
     @app.get("/api/audit")
     def audit_log():
         return jsonify(db.rows("SELECT * FROM audit ORDER BY ts DESC LIMIT ?", (int(request.args.get("limit", 300)),)))
 
+    # ------------------------------------------------------------------ firewall: MAC blocking
+    def mb_values(b):
+        from .settings import mac as norm_mac
+        return (norm_mac(b.get("mac")), str(b.get("name") or "")[:60], str(b.get("comment") or "")[:200],
+                int(bool(b.get("scheduled"))),
+                "".join(sorted({d for d in str(b.get("days", "0123456")) if d in "0123456"})) or "0123456",
+                settings._hhmm(b.get("start", "22:00")), settings._hhmm(b.get("end", "06:00")))
+
+    def fw_changed():
+        engine.policy_changed()
+        if firewall:
+            firewall.refresh(force=True)
+        elif resolver:
+            resolver.cache.clear()
+
+    @app.get("/api/macblocks")
+    def macblocks():
+        active = set(pol.active_mac_blocks())
+        devs = {d["mac"]: d for d in db.rows("SELECT * FROM devices WHERE mac!=''")}
+        rows = db.rows("SELECT * FROM mac_blocks ORDER BY created DESC")
+        for r in rows:
+            r["active"] = bool(r["enabled"]) and r["mac"] in active
+            r["device"] = devs.get(r["mac"])
+        return jsonify(rows)
+
+    @app.post("/api/macblocks")
+    def macblocks_add():
+        v = mb_values(body())
+        if db.scalar("SELECT id FROM mac_blocks WHERE mac=?", (v[0],)):
+            db.execute("UPDATE mac_blocks SET name=?,comment=?,scheduled=?,days=?,start=?,end=?,enabled=1 WHERE mac=?",
+                       (*v[1:], v[0]))
+        else:
+            db.execute("INSERT INTO mac_blocks(mac,name,comment,scheduled,days,start,end) VALUES (?,?,?,?,?,?,?)", v)
+        fw_changed()
+        audit("firewall.mac.block", f"{v[0]} {v[1]} {'scheduled ' + v[5] + '-' + v[6] if v[3] else 'always'}")
+        return jsonify(ok=True)
+
+    @app.patch("/api/macblocks/<int:bid>")
+    def macblocks_edit(bid):
+        b = body()
+        if set(b) == {"enabled"}:
+            db.execute("UPDATE mac_blocks SET enabled=? WHERE id=?", (int(bool(b["enabled"])), bid))
+        else:
+            v = mb_values(b)
+            db.execute("UPDATE mac_blocks SET mac=?,name=?,comment=?,scheduled=?,days=?,start=?,end=? WHERE id=?", (*v, bid))
+        fw_changed()
+        audit("firewall.mac.edit", f"#{bid} {b}")
+        return jsonify(ok=True)
+
+    @app.delete("/api/macblocks/<int:bid>")
+    def macblocks_del(bid):
+        r = db.one("SELECT mac FROM mac_blocks WHERE id=?", (bid,))
+        db.execute("DELETE FROM mac_blocks WHERE id=?", (bid,))
+        fw_changed()
+        audit("firewall.mac.unblock", r and r["mac"])
+        return jsonify(ok=True)
+
+    # ------------------------------------------------------------------ firewall: per-device app control
+    @app.get("/api/appfw")
+    def appfw():
+        rules = defaultdict(dict)
+        for r in db.rows("SELECT * FROM app_rules"):
+            rules[r["client_id"]][r["app"]] = r["mode"]
+        curf = {r["client_id"]: r for r in db.rows("SELECT * FROM curfews")}
+        clients = db.rows("SELECT id, name, ident FROM clients ORDER BY name")
+        for c in clients:
+            dev = db.one("SELECT ip, last_seen FROM devices WHERE ip=? OR mac=? ORDER BY last_seen DESC",
+                         (c["ident"], c["ident"]))
+            c["ip"] = dev["ip"] if dev else (c["ident"] if "." in c["ident"] else "")
+        return jsonify(apps=catalog(), categories=CATEGORY_LABELS, category_order=list(CATEGORY_LABELS), clients=clients,
+                       rules={str(k): v for k, v in rules.items()}, curfews={str(k): v for k, v in curf.items()})
+
+    def check_target(cid):
+        cid = int(cid or 0)
+        if cid and not db.scalar("SELECT id FROM clients WHERE id=?", (cid,)):
+            raise ApiError("unknown device")
+        return cid
+
+    @app.post("/api/appfw/rule")
+    def appfw_rule():
+        b = body()
+        cid, mode = check_target(b.get("client_id")), b.get("mode") or ""
+        apps = b.get("apps") or ([b["app"]] if b.get("app") else [])
+        if b.get("category"):
+            apps = [k for k, v in SERVICES.items() if v[1] == b["category"]]
+        if not apps or any(a not in SERVICES for a in apps):
+            raise ApiError("unknown app")
+        if mode not in ("", "allow", "block", "curfew"):
+            raise ApiError("mode must be allow, block, curfew or empty (inherit)")
+        for a in apps:
+            if mode:
+                db.execute("INSERT OR REPLACE INTO app_rules VALUES (?,?,?)", (cid, a, mode))
+            else:
+                db.execute("DELETE FROM app_rules WHERE client_id=? AND app=?", (cid, a))
+        fw_changed()
+        audit("firewall.app", f"client={cid or 'all'} {','.join(apps)} -> {mode or 'inherit'}")
+        return jsonify(ok=True)
+
+    @app.post("/api/appfw/curfew")
+    def appfw_curfew():
+        b = body()
+        cid = check_target(b.get("client_id"))
+        if b.get("inherit") and cid:
+            db.execute("DELETE FROM curfews WHERE client_id=?", (cid,))
+        else:
+            days = "".join(sorted({d for d in str(b.get("days", "0123456")) if d in "0123456"})) or "0123456"
+            db.execute("INSERT OR REPLACE INTO curfews VALUES (?,?,?,?,?)",
+                       (cid, settings._hhmm(b.get("start", "22:00")), settings._hhmm(b.get("end", "06:00")),
+                        days, int(bool(b.get("enabled", True)))))
+        fw_changed()
+        audit("firewall.curfew", f"client={cid or 'all'} {b}")
+        return jsonify(ok=True)
+
+    @app.get("/api/firewall/status")
+    def fw_status():
+        st = firewall.status() if firewall else {"mode": cfg.firewall.mode}
+        day = int(time.time()) - 86400
+        st["blocked_24h"] = {r["status"]: r["c"] for r in db.rows(
+            f"SELECT status, COUNT(*) c FROM queries WHERE ts>=? AND {STATUS_GROUPS['firewall']} GROUP BY status", (day,))}
+        return jsonify(st)
+
+    @app.post("/api/firewall/settings")
+    def fw_settings():
+        b = {("fw_" + k): v for k, v in body().items()}
+        clean = settings.apply(cfg, engine, db, b)
+        if firewall:
+            if cfg.firewall.mode == "dns":
+                firewall.remove()
+                firewall.last_applied = 0
+            firewall.refresh(force=True)
+        audit("firewall.settings", clean)
+        return jsonify(ok=True, status=firewall.status() if firewall else {})
+
     # ------------------------------------------------------------------ teleporter (backup / restore)
     TABLES = ("groups", "clients", "client_groups", "rules", "rule_groups", "adlists", "adlist_groups",
-              "controls", "local_dns", "feedback")
+              "controls", "local_dns", "feedback", "mac_blocks", "app_rules", "curfews")
 
     @app.get("/api/teleporter/export")
     def export():
@@ -964,9 +1101,9 @@ def create_app(cfg, engine, db, frontend=None):
     return app
 
 
-def run(cfg, engine, db, frontend=None):
+def run(cfg, engine, db, frontend=None, firewall=None):
     from werkzeug.serving import make_server
-    srv = make_server(cfg.web.host, cfg.web.port, create_app(cfg, engine, db, frontend), threaded=True)
+    srv = make_server(cfg.web.host, cfg.web.port, create_app(cfg, engine, db, frontend, firewall), threaded=True)
     threading.Thread(target=srv.serve_forever, name="web", daemon=True).start()
     log.info("admin console on http://%s:%s", cfg.web.host, cfg.web.port)
     return srv

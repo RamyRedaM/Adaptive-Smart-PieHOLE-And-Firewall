@@ -49,6 +49,15 @@ oled             = true          # SSD1306 128x64 on I2C-1
 oled_i2c_address = 0x3C
 pause_minutes    = 5
 
+[firewall]
+mode         = "dns"      # "dns" (Pi is DNS server only) | "bridge" (Pi in-line, see tools/setup-bridge.sh)
+bridge       = "br0"
+pi_ip        = ""         # auto-detected if empty; DNS to any other address is dropped in bridge mode
+enforce_dns  = true       # bridge: block DNS/DoT to anything but the Pi
+block_doh    = true       # bridge: block DNS-over-HTTPS to public resolvers
+block_bypass = true       # both: canary domains switch off Firefox DoH and iCloud Private Relay
+exempt_macs  = []         # e.g. ["3c:22:fb:91:aa:01"] for a work laptop on VPN
+
 [storage]
 data_dir           = "/var/lib/smart-piehole"
 log_retention_days = 14

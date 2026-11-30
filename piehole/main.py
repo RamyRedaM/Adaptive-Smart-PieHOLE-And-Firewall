@@ -12,6 +12,7 @@ from .dns_server import DNSFrontEnd
 from .engine import Engine
 from .hardware import Hardware
 from .netinfo import NetworkTracker
+from .firewall import Firewall
 from . import settings
 from . import web
 
@@ -60,13 +61,15 @@ def main():
 
     dns = DNSFrontEnd(cfg, engine, db)
     dns.start()
-    websrv = web.run(cfg, engine, db, dns)
+    fw = Firewall(cfg, engine, db, dns.resolver)
+    websrv = web.run(cfg, engine, db, dns, fw)
     hw = Hardware(cfg, engine)
     hw.start()
 
     stop = threading.Event()
     threading.Thread(target=scheduler, args=(cfg, engine, db, stop), name="scheduler", daemon=True).start()
     threading.Thread(target=NetworkTracker(engine, db).run, args=(stop,), name="network", daemon=True).start()
+    threading.Thread(target=fw.run, args=(stop,), name="firewall", daemon=True).start()
 
     def shutdown(*_):
         stop.set()

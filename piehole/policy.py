@@ -1,10 +1,14 @@
 """Per-group / per-device policy: allow & deny rules, adlist assignment, service blocking, schedules.
 
 Evaluation order for a query from device D (first match wins):
+  0. firewall layer (ignores pauses): MAC block        -> block   (blocked-mac)
+     bypass canary (Firefox DoH / iCloud Relay)        -> NXDOMAIN (blocked-bypass)
+     app firewall: app set to Block, or Curfew in window-> block   (blocked-app / blocked-curfew)
   1. device blocking disabled or device paused          -> allow   (client-paused)
   2. allow rules  (exact > wildcard > regex) for D       -> allow   (allowed-rule)
   3. deny rules   (exact > wildcard > regex) for D       -> block   (blocked-rule)
   4. active controls: service block / block-all schedule -> block   (blocked-service / blocked-schedule)
+     (an app set to Allow for D skips service blocks, but not "block all internet")
   5. D's groups all disabled                             -> allow   (no-group)
   6. adlists assigned to D's groups (gravity)            -> block   (blocked-gravity)
   7. auto-learned list (if a group uses it)              -> block   (blocked-learned / blocked-cname)
@@ -18,7 +22,9 @@ import time
 from collections import defaultdict
 
 from .blocklist import suffix_match
-from .services import SERVICE_SETS
+from .services import SERVICE_SETS, app_of
+
+DEFAULT_CURFEW = {"scheduled": 1, "start": "22:00", "end": "06:00", "days": "0123456", "enabled": 1}
 
 
 def hm(s):
@@ -103,8 +109,17 @@ class Policy:
             controls.append(c)
 
         known = {r["ip"]: r["mac"] for r in db.rows("SELECT ip, mac FROM devices WHERE mac!=''")}
+        mac_blocks = db.rows("SELECT * FROM mac_blocks WHERE enabled=1")
+        app_rules = defaultdict(dict)
+        for r in db.rows("SELECT * FROM app_rules"):
+            app_rules[r["client_id"]][r["app"]] = r["mode"]
+        curfews = {}
+        for r in db.rows("SELECT * FROM curfews WHERE enabled=1"):
+            r["scheduled"] = 1
+            curfews[r["client_id"]] = r
         with self.lock:
             self.known_macs = known
+            self.mac_blocks, self.app_rules, self.curfews = mac_blocks, dict(app_rules), curfews
             self.groups, self.by_ident, self.by_id = groups, by_ident, by_id
             self.rules, self.adlists, self.controls = rules, adlists, controls
             self._ctx_cache = {}
@@ -158,7 +173,7 @@ class Policy:
                 return t
         return None
 
-    def control_hit(self, domain, ctx, now=None):
+    def control_hit(self, domain, ctx, now=None, services=True):
         for c in self.controls:
             tt = c["target_type"]
             if tt == "group" and c["target_id"] not in ctx.groups:
@@ -169,9 +184,55 @@ class Policy:
                 continue
             if c["block_all"]:
                 return "blocked-schedule", c["name"]
-            for svc in c["services"]:
+            for svc in (c["services"] if services else ()):
                 if suffix_match(domain, SERVICE_SETS[svc]):
                     return "blocked-service", f"{c['name']}: {svc}"
+        return None
+
+    # ---------- MAC blocking ----------
+    def mac_of(self, ip):
+        return (self.arp.get(ip) or self.known_macs.get(ip, "")).lower()
+
+    def active_mac_blocks(self, now=None):
+        return {b["mac"]: b for b in self.mac_blocks if schedule_active(b, now)}
+
+    def mac_blocked(self, ip, now=None):
+        mac = self.mac_of(ip)
+        if not mac:
+            return None
+        for b in self.mac_blocks:
+            if b["mac"] == mac and schedule_active(b, now):
+                return b
+        return None
+
+    # ---------- app firewall ----------
+    def curfew_for(self, client_id):
+        return self.curfews.get(client_id) or self.curfews.get(0) or DEFAULT_CURFEW
+
+    def app_mode(self, app, ctx):
+        cid = ctx.client["id"] if ctx.client else None
+        if cid is not None:
+            mode = self.app_rules.get(cid, {}).get(app)
+            if mode:
+                return mode, cid
+        return self.app_rules.get(0, {}).get(app), 0
+
+    def app_hit(self, domain, ctx, now=None):
+        """Returns (status, reason) or None. status in allowed-app / blocked-app / blocked-curfew."""
+        if not self.app_rules:
+            return None
+        app = app_of(domain)
+        if not app:
+            return None
+        mode, cid = self.app_mode(app, ctx)
+        if mode == "allow":
+            return "allowed-app", app
+        if mode == "block":
+            return "blocked-app", app
+        if mode == "curfew":
+            cf = self.curfew_for(ctx.client["id"] if ctx.client else 0)
+            if schedule_active(cf, now):
+                return "blocked-curfew", f"{app} (curfew {cf['start']}-{cf['end']})"
         return None
 
     def client_paused(self, ctx):

@@ -243,3 +243,96 @@ def test_password_change(stack):
     assert app.post("/api/auth/login", json={"password": "change-me"}).status_code == 401
     assert app.post("/api/auth/login", json={"password": "S3cure-pass"}).status_code == 200
     db.execute("DELETE FROM meta WHERE key='password_hash'")
+
+
+# ---------------- firewall: app control, curfew, MAC blocking ----------------
+def _hhmm(offset_min):
+    t = time.localtime(time.time() + offset_min * 60)
+    return f"{t.tm_hour:02d}:{t.tm_min:02d}"
+
+
+def test_app_firewall_modes(stack):
+    eng, db, app, _ = stack
+    h = login(app)
+    cid = db.scalar("SELECT id FROM clients WHERE ident=?", (KID,))
+    assert app.post("/api/appfw/rule", json={"client_id": cid, "app": "discord", "mode": "block"}, headers=h).status_code == 200
+    d = eng.decide("gateway.discord.gg", "A", KID)
+    assert d.block and d.status == "blocked-app"
+    assert not eng.decide("gateway.discord.gg", "A", DAD).block
+    # curfew active now -> blocked; inactive window -> allowed
+    app.post("/api/appfw/rule", json={"client_id": cid, "app": "youtube", "mode": "curfew"}, headers=h)
+    app.post("/api/appfw/curfew", json={"client_id": cid, "start": _hhmm(-60), "end": _hhmm(60)}, headers=h)
+    assert eng.decide("www.youtube.com", "A", KID).status == "blocked-curfew"
+    app.post("/api/appfw/curfew", json={"client_id": cid, "start": _hhmm(120), "end": _hhmm(180)}, headers=h)
+    assert not eng.decide("www.youtube.com", "A", KID).block
+    # default column (all devices) is inherited
+    app.post("/api/appfw/rule", json={"client_id": 0, "app": "tinder", "mode": "block"}, headers=h)
+    assert eng.decide("api.gotinder.com", "A", DAD).status == "blocked-app"
+    # bulk by category, then clear
+    app.post("/api/appfw/rule", json={"client_id": cid, "category": "gaming", "mode": "block"}, headers=h)
+    assert eng.decide("www.minecraft.net", "A", KID).status == "blocked-app"
+    app.post("/api/appfw/rule", json={"client_id": cid, "category": "gaming", "mode": ""}, headers=h)
+    assert eng.decide("www.minecraft.net", "A", KID).status != "blocked-app"
+    assert app.post("/api/appfw/rule", json={"client_id": cid, "app": "nope", "mode": "block"}, headers=h).status_code == 400
+
+
+def test_app_allow_overrides_service_block_but_not_internet_off(stack):
+    eng, db, app, _ = stack
+    h = login(app)
+    cid = db.scalar("SELECT id FROM clients WHERE ident=?", (KID,))
+    # Kids group has "No TikTok"; allow TikTok explicitly for this device
+    assert eng.decide("www.tiktok.com", "A", KID).status == "blocked-service"
+    app.post("/api/appfw/rule", json={"client_id": cid, "app": "tiktok", "mode": "allow"}, headers=h)
+    assert eng.decide("www.tiktok.com", "A", KID).status == "allowed-app"
+    app.post(f"/api/devices/{KID}/internet", json={"off": True}, headers=h)
+    assert eng.decide("www.tiktok.com", "A", KID).status == "blocked-schedule"
+    app.post(f"/api/devices/{KID}/internet", json={"off": False}, headers=h)
+    app.post("/api/appfw/rule", json={"client_id": cid, "app": "tiktok", "mode": ""}, headers=h)
+
+
+def test_mac_block_always_and_scheduled(stack):
+    eng, db, app, _ = stack
+    h = login(app)
+    ip, mac = "192.168.1.77", "aa:bb:cc:00:11:22"
+    db.upsert_devices([(ip, mac, int(time.time()), int(time.time()), 1)])
+    eng.policy_changed()
+    assert not eng.decide("www.wikipedia.org", "A", ip).block
+    assert app.post("/api/macblocks", json={"mac": "AA-BB-CC-00-11-22", "name": "Guest phone"}, headers=h).status_code == 200
+    d = eng.decide("www.wikipedia.org", "A", ip)
+    assert d.block and d.status == "blocked-mac"
+    eng.pause(60)                                   # ad-blocking pause must NOT lift a MAC block
+    assert eng.decide("www.wikipedia.org", "A", ip).status == "blocked-mac"
+    eng.pause(0)
+    bid = db.scalar("SELECT id FROM mac_blocks WHERE mac=?", (mac,))
+    app.patch(f"/api/macblocks/{bid}", json={"mac": mac, "scheduled": True, "start": _hhmm(120), "end": _hhmm(180)}, headers=h)
+    assert not eng.decide("www.wikipedia.org", "A", ip).block          # outside the window
+    app.patch(f"/api/macblocks/{bid}", json={"mac": mac, "scheduled": True, "start": _hhmm(-30), "end": _hhmm(30)}, headers=h)
+    assert eng.decide("www.wikipedia.org", "A", ip).status == "blocked-mac"
+    rows = app.get("/api/macblocks").get_json()
+    assert rows[0]["active"] is True
+    app.delete(f"/api/macblocks/{bid}", headers=h)
+    assert not eng.decide("www.wikipedia.org", "A", ip).block
+    assert app.post("/api/macblocks", json={"mac": "zz:11"}, headers=h).status_code == 400
+
+
+def test_bypass_canary_nxdomain(stack):
+    r = ask("use-application-dns.net")
+    assert r.header.rcode == 3 and not r.rr                       # NXDOMAIN -> Firefox turns DoH off
+    assert ask("mask.icloud.com").header.rcode == 3
+
+
+def test_firewall_api_and_nft_render(stack):
+    eng, db, app, _ = stack
+    h = login(app)
+    st = app.get("/api/firewall/status").get_json()
+    assert st["mode"] == "dns" and "blocked_24h" in st
+    assert app.post("/api/firewall/settings", json={"exempt_macs": "aa:bb:cc:dd:ee:ff"}, headers=h).status_code == 200
+    assert app.post("/api/firewall/settings", json={"mode": "router"}, headers=h).status_code == 400
+    assert app.get("/api/appfw").status_code == 200
+    from piehole.firewall import render
+    s = render(["AA:BB:CC:DD:EE:01"], ["11:22:33:44:55:66"], "192.168.1.2", ports=("eth0", "eth1"))
+    assert "aa:bb:cc:dd:ee:01" in s and "ip daddr != 192.168.1.2 udp dport 53" in s and '"eth0", "eth1"' in s
+    import shutil, subprocess
+    if shutil.which("nft"):
+        r = subprocess.run(["nft", "-c", "-f", "-"], input=s, text=True, capture_output=True)
+        assert r.returncode == 0, r.stderr

@@ -82,16 +82,17 @@ function clientOptions(sel = '', withAll = true) {
 const devName = d => d.client?.name || d.hostname || d.ip;
 function statusCat(s) {
   if (['blocked-learned', 'blocked-cname', 'blocked-strict'].includes(s)) return 'smart';
-  if (['blocked-rule', 'blocked-service', 'blocked-schedule'].includes(s)) return 'policy';
+  if (['blocked-rule', 'blocked-service', 'blocked-schedule', 'blocked-app', 'blocked-curfew', 'blocked-mac', 'blocked-bypass'].includes(s)) return 'policy';
   if (s?.startsWith('blocked')) return 'blocked';
   if (s === 'suspect') return 'suspect';
-  if (['allowed', 'allowed-rule', 'localdns'].includes(s)) return 'allowed';
+  if (['allowed', 'allowed-rule', 'allowed-app', 'localdns'].includes(s)) return 'allowed';
   return 'other';
 }
 const LABELS = {
   'blocked-gravity': 'Blocked (adlist)', 'blocked-learned': 'Blocked (AI)', 'blocked-cname': 'Blocked (CNAME cloak)',
   'blocked-strict': 'Blocked (AI strict)', 'blocked-rule': 'Blocked (rule)', 'blocked-service': 'Blocked (service)',
-  'blocked-schedule': 'Blocked (schedule)', allowed: 'Allowed', 'allowed-rule': 'Allowed (rule)', suspect: 'Suspect',
+  'blocked-schedule': 'Blocked (schedule)', 'blocked-app': 'Blocked (app firewall)', 'blocked-curfew': 'Blocked (curfew)',
+  'blocked-mac': 'Blocked (MAC firewall)', 'blocked-bypass': 'Blocked (DNS bypass)', 'allowed-app': 'Allowed (app firewall)', allowed: 'Allowed', 'allowed-rule': 'Allowed (rule)', suspect: 'Suspect',
   paused: 'Allowed (paused)', 'client-paused': 'Allowed (device paused)', local: 'Local', localdns: 'Local DNS', 'no-group': 'Allowed (no group)'
 };
 const statusTag = s => `<span class="tag ${{ smart: 'pur', policy: 'amb', blocked: 'red', suspect: 'amb', allowed: 'grn', other: '' }[statusCat(s)]}">${esc(LABELS[s] || s)}</span>`;
@@ -122,7 +123,8 @@ function timeLabels(rows, bucket) {
   return rows.map(r => { const d = new Date(r.t * 1000); return bucket >= 3600 ? d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit' }) : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); });
 }
 const STATUS_COLORS = { 'blocked-gravity': '#f05d5d', 'blocked-learned': '#a78bfa', 'blocked-cname': '#22d3ee', 'blocked-strict': '#c4b5fd',
-  'blocked-rule': '#e3a32b', 'blocked-service': '#fb923c', 'blocked-schedule': '#f472b6' };
+  'blocked-rule': '#e3a32b', 'blocked-service': '#fb923c', 'blocked-schedule': '#f472b6',
+  'blocked-app': '#eab308', 'blocked-curfew': '#f97316', 'blocked-mac': '#b91c1c', 'blocked-bypass': '#64748b' };
 function doughnut(canvas, rows, labelFn = r => r.k || '(none)') {
   const colors = rows.map((r, i) => STATUS_COLORS[r.k] || PALETTE[i % PALETTE.length]);
   return chart(canvas, { type: 'doughnut', data: { labels: rows.map(labelFn), datasets: [{ data: rows.map(r => r.c), backgroundColor: colors, borderWidth: 0 }] },
@@ -133,7 +135,7 @@ function doughnut(canvas, rows, labelFn = r => r.k || '(none)') {
 const NAV = [
   ['§', 'Overview'], ['dashboard', 'Dashboard', '◉'], ['queries', 'Query log', '≣'], ['network', 'Network devices', '⌂'],
   ['§', 'Smart AI'], ['ai', 'Learned & suspects', '✦', 'suspects'],
-  ['§', 'Protection'], ['domains', 'Domains allow / deny', '⊘'], ['parental', 'Services & schedules', '⏱'], ['adlists', 'Adlists & gravity', '☰'],
+  ['§', 'Protection'], ['firewall', 'Firewall', '⛨'], ['domains', 'Domains allow / deny', '⊘'], ['parental', 'Services & schedules', '⏱'], ['adlists', 'Adlists & gravity', '☰'],
   ['§', 'Management'], ['groups', 'Groups', '▦'], ['clients', 'Clients', '◫'], ['localdns', 'Local DNS records', '⇄'],
   ['§', 'Tools'], ['search', 'Search & simulate', '⌕'], ['audit', 'Audit log', '✎'], ['teleporter', 'Backup & restore', '⇅'],
   ['§', 'System'], ['settings', 'Settings', '⚙'], ['system', 'System & health', '▣'],
@@ -235,7 +237,7 @@ PAGES.dashboard = async v => {
     { label: 'Allowed', data: hist.rows.map(r => r.allowed), backgroundColor: '#22c55e99', stack: 's' },
     { label: 'Blocked by adlist', data: hist.rows.map(r => r.gravity), backgroundColor: '#f05d5d', stack: 's' },
     { label: 'Blocked by AI', data: hist.rows.map(r => r.smart), backgroundColor: '#a78bfa', stack: 's' },
-    { label: 'Blocked by rules / parental', data: hist.rows.map(r => r.policy), backgroundColor: '#e3a32b', stack: 's' }] },
+    { label: 'Blocked by rules / parental / firewall', data: hist.rows.map(r => r.policy), backgroundColor: '#e3a32b', stack: 's' }] },
     options: { scales: { x: { stacked: true, grid: { display: false }, ticks: { maxTicksLimit: 12 } }, y: { stacked: true, beginAtZero: true } } } });
   const allT = [...new Set(Object.values(ch.series).flat().map(p => p[0]))].sort();
   chart($('#cClients'), { type: 'line', data: { labels: timeLabels(allT.map(t => ({ t })), ch.bucket), datasets: Object.entries(ch.series).map(([ip, pts], i) => {
@@ -292,7 +294,7 @@ PAGES.queries = async (v, preset) => {
   v.innerHTML = card('Filters', `<form class="form" id="qform">
       <label class="grow">Domain contains<input name="domain" value="${esc(st.domain)}" placeholder="e.g. tiktok"></label>
       <label>Device<select name="client">${clientOptions(st.client)}</select></label>
-      <label>Status<select name="status">${[['', 'All'], ['blocked', 'All blocked'], ['allowed', 'All allowed'], ['gravity', 'Blocked by adlist'], ['smart', 'Blocked by AI'], ['policy', 'Blocked by rule/parental'], ['suspect', 'AI suspects'], ['blocked-cname', 'CNAME cloaking'], ['client-paused', 'Device paused']].map(([k, l]) => `<option value="${k}" ${k === st.status ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>Status<select name="status">${[['', 'All'], ['blocked', 'All blocked'], ['allowed', 'All allowed'], ['gravity', 'Blocked by adlist'], ['smart', 'Blocked by AI'], ['policy', 'Blocked by rule/parental/firewall'], ['firewall', 'Blocked by firewall'], ['suspect', 'AI suspects'], ['blocked-cname', 'CNAME cloaking'], ['client-paused', 'Device paused']].map(([k, l]) => `<option value="${k}" ${k === st.status ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Type<select name="qtype">${['', 'A', 'AAAA', 'HTTPS', 'CNAME', 'PTR', 'TXT', 'SRV', 'MX'].map(t => `<option ${t === st.qtype ? 'selected' : ''} value="${t}">${t || 'Any'}</option>`).join('')}</select></label>
       <label>Period<select name="hours">${[[1, '1 hour'], [24, '24 hours'], [168, '7 days'], [720, '30 days']].map(([h, l]) => `<option value="${h}" ${h == st.hours ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <button class="btn primary">Apply</button>
@@ -345,15 +347,17 @@ PAGES.network = async v => {
       { t: 'Groups', f: d => d.client ? groupTags(d.client.groups.length ? d.client.groups : [0]) : '<span class="tag">Default</span>' },
       { t: 'Queries 24h', cls: 'num', f: d => n(d.q24) }, { t: 'Blocked', cls: 'num', f: d => `${n(d.b24)} <span class="mut small">${pct(d.b24, d.q24)}</span>` },
       { t: 'Last seen', cls: 'nowrap small', f: d => ago(d.last_seen) },
-      { t: 'State', f: d => d.internet_off ? '<span class="tag red">internet off</span>' : d.client?.paused_left_s ? `<span class="tag amb">paused ${dur(d.client.paused_left_s)}</span>` : d.client && !d.client.blocking ? '<span class="tag amb">no blocking</span>' : '<span class="tag grn">protected</span>' },
+      { t: 'State', f: d => d.mac_block?.active ? '<span class="tag red">MAC blocked</span>' : d.mac_block ? `<span class="tag amb">MAC block ${esc(d.mac_block.start)}-${esc(d.mac_block.end)}</span>` : d.internet_off ? '<span class="tag red">internet off</span>' : d.client?.paused_left_s ? `<span class="tag amb">paused ${dur(d.client.paused_left_s)}</span>` : d.client && !d.client.blocking ? '<span class="tag amb">no blocking</span>' : '<span class="tag grn">protected</span>' },
       { t: 'Actions', cls: 'nowrap', f: d => `<button class="btn sm" data-cfg="${esc(d.ip)}">Configure</button>
           <button class="btn sm danger" data-blk="${esc(d.ip)}">Block site</button>
           <button class="btn sm" data-pause="${esc(d.ip)}">${d.client?.paused_left_s ? 'Resume' : 'Pause'}</button>
-          <button class="btn sm ${d.internet_off ? 'ok' : 'danger'}" data-net="${esc(d.ip)}" data-off="${d.internet_off ? 0 : 1}">${d.internet_off ? 'Internet on' : 'Internet off'}</button>` }],
+          <button class="btn sm ${d.internet_off ? 'ok' : 'danger'}" data-net="${esc(d.ip)}" data-off="${d.internet_off ? 0 : 1}">${d.internet_off ? 'Internet on' : 'Internet off'}</button>
+          ${d.mac ? `<button class="btn sm danger" data-macb="${esc(d.mac)}" data-n="${esc(devName(d))}">${d.mac_block ? 'MAC rule…' : 'Block MAC'}</button>` : ''}` }],
       rows, 'No devices yet. Point your router DNS to this Pi.')}</div>`);
   $$('[data-cfg]').forEach(b => b.onclick = () => configureDevice(b.dataset.cfg));
   $$('[data-blk]').forEach(b => b.onclick = () => quickRule('', 'deny', b.dataset.blk));
   $$('[data-pause]').forEach(b => b.onclick = () => pauseDevice(b.dataset.pause));
+  $$('[data-macb]').forEach(b => b.onclick = async () => { const ex = (await get('/api/macblocks')).find(x => x.mac === b.dataset.macb); macBlockForm(ex || { mac: b.dataset.macb, name: b.dataset.n }); });
   $$('[data-net]').forEach(b => b.onclick = () => act(() => post(`/api/devices/${encodeURIComponent(b.dataset.net)}/internet`, { off: b.dataset.off === '1' }), b.dataset.off === '1' ? 'Internet switched OFF for this device' : 'Internet back ON').then(route));
 };
 function pauseDevice(ip) {
@@ -590,6 +594,120 @@ PAGES.adlists = async v => {
   }
   if (gs.busy) watch();
 };
+
+
+/* ---------------- Firewall: MAC blocking + per-device app control ---------------- */
+const MODES = { '': ['·', 'inherit', ''], allow: ['✓', 'Allow', 'grn'], curfew: ['⏰', 'Curfew', 'amb'], block: ['✕', 'Block', 'red'] };
+const NEXT_MODE = { '': 'block', block: 'curfew', curfew: 'allow', allow: '' };
+const curfewText = c => c ? `${c.start}-${c.end}${c.days.length === 7 ? '' : ' ' + [...c.days].map(d => DAYS[d][0] + DAYS[d][1]).join('')}` : '';
+PAGES.firewall = async (v, tab = 'apps') => {
+  const [st, mbs, fw] = await Promise.all([get('/api/firewall/status'), get('/api/macblocks'), get('/api/appfw')]);
+  const b24 = st.blocked_24h || {};
+  const bridge = st.mode === 'bridge';
+  v.innerHTML = `<div class="grid g32">
+    ${card('Enforcement', `<div class="row" style="margin-bottom:10px"><div class="seg"><a data-mode="dns" class="${!bridge ? 'active' : ''}">DNS mode</a><a data-mode="bridge" class="${bridge ? 'active' : ''}">Bridge mode (in-line firewall)</a></div>
+        ${bridge ? (st.last_error ? '<span class="tag red">not applied</span>' : st.last_applied ? '<span class="tag grn">rules active</span>' : '<span class="tag amb">pending</span>') : '<span class="tag blu">DNS-level</span>'}</div>
+      <p class="help">${bridge ? `The Pi sits between the router and your Wi-Fi/switch as a transparent bridge (<b>${esc(st.bridge)}</b>${st.ports?.length ? ': ' + st.ports.map(esc).join(' + ') : ''}). Blocked MACs are dropped at layer 2 and devices cannot bypass the Pi's DNS.`
+        : 'The Pi is the DNS server only. MAC blocks and app rules stop name lookups, which stops normal devices. A device with a hard-coded DNS server or a VPN can get around it: use Bridge mode for a real firewall.'}</p>
+      ${st.last_error ? `<div class="alert danger" style="margin:0 0 10px">${esc(st.last_error)}</div>` : ''}
+      <form class="stack" id="fwf">
+        <label class="row">${sw(st.enforce_dns, 'name="enforce_dns"')} Force all devices to use the Pi for DNS (block other DNS servers, port 53/853) <span class="tag">bridge</span></label>
+        <label class="row">${sw(st.block_doh, 'name="block_doh"')} Block encrypted DNS (DoH/DoT) to public resolvers <span class="tag">bridge</span></label>
+        <label class="row">${sw(st.block_bypass, 'name="block_bypass"')} Switch off Firefox DoH and iCloud Private Relay via canary domains <span class="tag">both modes</span></label>
+        <label>Exempt MACs from DNS enforcement (comma separated, e.g. a work laptop on VPN)<input name="exempt_macs" value="${esc((st.exempt_macs || []).join(', '))}"></label>
+        <div class="row"><button class="btn primary">Save</button>${bridge ? `<span class="mut small">Last applied ${ago(st.last_applied)} · Pi ${esc(st.pi_ip)}</span>` : ''}</div></form>`)}
+    ${card('Firewall activity (24 h)', `<dl class="kv"><dt>Blocked by app rules</dt><dd><b>${n(b24['blocked-app'] || 0)}</b></dd><dt>Blocked by curfew</dt><dd><b>${n(b24['blocked-curfew'] || 0)}</b></dd>
+      <dt>Blocked MAC lookups</dt><dd><b>${n(b24['blocked-mac'] || 0)}</b></dd><dt>Bypass attempts stopped</dt><dd><b>${n(b24['blocked-bypass'] || 0)}</b></dd>
+      <dt>MAC blocks active now</dt><dd><b>${n(st.active_blocks?.length || 0)}</b> of ${mbs.length}</dd>
+      ${bridge ? Object.entries(st.counters || {}).map(([k, c]) => `<dt>nft ${esc(k)}</dt><dd>${n(c)} packets</dd>`).join('') : ''}</dl>`)}
+  </div>
+  <div class="card"><div class="tabs"><a data-tab="apps" class="${tab === 'apps' ? 'active' : ''}">App control per device</a><a data-tab="mac" class="${tab === 'mac' ? 'active' : ''}">MAC address blocking (${mbs.length})</a></div><div id="fwTab"></div></div>`;
+  $$('[data-tab]', v).forEach(a => a.onclick = () => { location.hash = '#/firewall/' + a.dataset.tab; });
+  $$('[data-mode]', v).forEach(a => a.onclick = () => {
+    if (a.dataset.mode === st.mode) return;
+    if (a.dataset.mode === 'bridge') confirmBox('Switch to <b>Bridge mode</b>? This needs the Pi wired in-line with a second Ethernet port and the bridge created by <code>tools/setup-bridge.sh</code> (see README). If the bridge does not exist yet, the rules simply stay inactive.', async () => { await post('/api/firewall/settings', { mode: 'bridge' }); route(); }, 'Use bridge mode');
+    else act(() => post('/api/firewall/settings', { mode: 'dns' }), 'DNS mode: in-line rules removed').then(route);
+  });
+  $('#fwf').onsubmit = e => { e.preventDefault(); const f = formData(e.target); act(() => post('/api/firewall/settings', f), 'Firewall settings saved').then(route); };
+  const box = $('#fwTab');
+  if (tab === 'mac') return macTab(box, mbs);
+  appMatrix(box, fw);
+};
+function macTab(box, mbs) {
+  box.innerHTML = `<div class="row" style="margin-bottom:12px"><button class="btn primary" id="mbAdd">+ Block a MAC address</button><span class="mut small">Cuts a device off the internet completely, always or on a schedule (e.g. every night after 22:00).</span></div>
+    ${table([{ t: 'On', f: r => sw(r.enabled, `data-mben="${r.id}"`) },
+      { t: 'MAC address', cls: 'nowrap', f: r => `<b>${esc(r.mac)}</b>` },
+      { t: 'Device', f: r => `${esc(r.name || '')}${r.device ? `<br><span class="mut small">${esc(r.device.ip)} · ${esc(r.device.hostname || '')}</span>` : '<br><span class="mut small">not seen on the network</span>'}` },
+      { t: 'When', f: r => r.scheduled ? schedText(r) : '<span class="tag red">always</span>' },
+      { t: 'Now', f: r => r.active ? '<span class="tag red">BLOCKED</span>' : r.enabled ? '<span class="tag grn">online allowed</span>' : '<span class="tag">disabled</span>' },
+      { t: 'Note', cls: 'small mut', f: r => esc(r.comment) },
+      { t: '', cls: 'nowrap num', f: r => `<button class="btn sm" data-mbed="${r.id}">Edit</button> <button class="btn sm ok" data-mbdel="${r.id}">Unblock</button>` }], mbs, 'No MAC addresses blocked')}`;
+  $('#mbAdd').onclick = () => macBlockForm({});
+  $$('[data-mben]').forEach(i => i.onchange = () => act(() => patch('/api/macblocks/' + i.dataset.mben, { enabled: i.checked }), 'Saved').then(route));
+  $$('[data-mbdel]').forEach(b => b.onclick = () => act(() => del('/api/macblocks/' + b.dataset.mbdel), 'MAC unblocked').then(route));
+  $$('[data-mbed]').forEach(b => b.onclick = () => macBlockForm(mbs.find(x => x.id == b.dataset.mbed)));
+}
+function macBlockForm(m) {
+  const devs = S.devices.filter(d => d.mac);
+  const f = modal(m.id ? 'Edit MAC block' : 'Block a MAC address from the internet', `
+    <label>Pick a known device<select id="mbPick"><option value="">or type a MAC below…</option>${devs.map(d => `<option value="${esc(d.mac)}" data-n="${esc(devName(d))}" ${d.mac === m.mac ? 'selected' : ''}>${esc(devName(d))} · ${esc(d.ip)} · ${esc(d.mac)}</option>`).join('')}</select></label>
+    <label>MAC address<input name="mac" required value="${esc(m.mac || '')}" placeholder="aa:bb:cc:dd:ee:ff"></label>
+    <label>Name<input name="name" value="${esc(m.name || '')}" placeholder="e.g. Omar PS5"></label>
+    <label class="row">${sw(m.scheduled, 'name="scheduled" id="mbSc"')} Only at certain times (otherwise blocked always)</label>
+    <div id="mbSd" class="stack"><div class="days">${DAYS.map((d, i) => `<label><input type="checkbox" name="days[]" value="${i}" ${(m.days ?? '0123456').includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div>
+    <div class="row"><label>From<input type="time" name="start" value="${m.start || '22:00'}"></label><label>To<input type="time" name="end" value="${m.end || '06:00'}"></label></div></div>
+    <label>Note<input name="comment" value="${esc(m.comment || '')}"></label>
+    <p class="mut small">DNS mode: the device gets no name lookups. Bridge mode: every packet from and to this MAC is dropped. Phones with a private Wi-Fi address use a different MAC per network: block the address shown on the Network page.</p>`,
+    m.id ? 'Save' : 'Block', async x => {
+      const b = { mac: x.mac, name: x.name, comment: x.comment, scheduled: x.scheduled, days: x.days.join(''), start: x.start, end: x.end };
+      if (m.id) await patch('/api/macblocks/' + m.id, b); else await post('/api/macblocks', b);
+      toast(x.scheduled ? `MAC ${x.mac} will be blocked ${x.start}-${x.end}` : `MAC ${x.mac} blocked`); route();
+    });
+  $('#mbPick').onchange = e => { if (e.target.value) { f.mac.value = e.target.value; if (!f.name.value) f.name.value = e.target.selectedOptions[0].dataset.n; } };
+  const sync = () => $('#mbSd').classList.toggle('hidden', !$('#mbSc').checked); $('#mbSc').onchange = sync; sync();
+}
+function appMatrix(box, fw) {
+  const cols = [{ id: 0, name: 'All devices', ip: '' }, ...fw.clients];
+  const rule = (cid, app) => (fw.rules[cid] || {})[app] || '';
+  const cf = cid => fw.curfews[cid] || null;
+  const cats = fw.category_order || Object.keys(fw.categories);
+  const cell = (c, a) => {
+    const own = rule(c.id, a.id), inh = c.id ? rule(0, a.id) : '';
+    const m = own || inh, [ic, label, cls] = MODES[m];
+    return `<td class="num"><button class="btn sm ${cls ? 'tag ' + cls : ''}" style="min-width:74px;${!own && inh ? 'opacity:.45;border-style:dashed' : ''}" data-cell="${c.id}|${a.id}" data-m="${own}" title="${own ? label : inh ? 'inherited from All devices: ' + label : 'not set'}">${ic} ${m ? label : ''}</button></td>`;
+  };
+  box.innerHTML = `<p class="help">Choose, for every device, which apps may run. Click a cell to cycle: <b>· not set</b> → <span class="tag red">✕ Block</span> → <span class="tag amb">⏰ Curfew</span> (blocked during the device's curfew, e.g. after 22:00) → <span class="tag grn">✓ Allow</span> (always allowed, even if a group schedule blocks it).
+    The <b>All devices</b> column is the default; faded cells show what a device inherits. Click a ⏰ time to change a device's curfew.${fw.clients.length ? '' : ' <b>Configure devices on the Network page first to give each its own column.</b>'}</p>
+    <div class="scroll" style="max-height:none;overflow-x:auto"><table class="matrix"><thead><tr><th>App</th>${cols.map(c => `<th class="num" style="min-width:96px">${esc(c.name)}<br><span class="mut small">${esc(c.ip || '')}</span><br><a class="small" data-curf="${c.id}">⏰ ${esc(curfewText(cf(c.id)) || (c.id ? 'inherits ' + curfewText(cf(0)) : 'set curfew'))}</a></th>`).join('')}</tr></thead>
+    <tbody>${cats.map(cat => `<tr><td colspan="${cols.length + 1}" style="background:var(--hov)"><b>${esc(fw.categories[cat])}</b>
+      <span class="mut small" style="margin-left:8px">set all for</span> <select data-bulkdev="${cat}" style="padding:2px 6px">${cols.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
+      <select data-bulk="${cat}" style="padding:2px 6px"><option value="">choose…</option><option value="block">✕ Block</option><option value="curfew">⏰ Curfew</option><option value="allow">✓ Allow</option><option value="clear">· Clear</option></select></td></tr>` +
+      fw.apps.filter(a => a.category === cat).map(a => `<tr><td title="${esc(a.domains.join(', '))}"><b>${esc(a.name)}</b></td>${cols.map(c => cell(c, a)).join('')}</tr>`).join('')).join('')}</tbody></table></div>`;
+  $$('[data-cell]', box).forEach(b => b.onclick = async () => {
+    const [cid, app] = b.dataset.cell.split('|'); const next = NEXT_MODE[b.dataset.m];
+    await act(() => post('/api/appfw/rule', { client_id: +cid, app, mode: next }));
+    fw.rules[cid] = fw.rules[cid] || {}; if (next) fw.rules[cid][app] = next; else delete fw.rules[cid][app];
+    appMatrix(box, fw);
+  });
+  $$('[data-bulk]', box).forEach(sel => sel.onchange = async () => {
+    const cat = sel.dataset.bulk, cid = +$(`[data-bulkdev="${cat}"]`, box).value, mode = sel.value === 'clear' ? '' : sel.value;
+    if (!sel.value) return;
+    await act(() => post('/api/appfw/rule', { client_id: cid, category: cat, mode }), 'Updated ' + fw.categories[cat]);
+    fw.apps.filter(a => a.category === cat).forEach(a => { fw.rules[cid] = fw.rules[cid] || {}; if (mode) fw.rules[cid][a.id] = mode; else delete fw.rules[cid][a.id]; });
+    appMatrix(box, fw);
+  });
+  $$('[data-curf]', box).forEach(a => a.onclick = () => {
+    const cid = +a.dataset.curf, c = cf(cid) || cf(0) || { start: '22:00', end: '06:00', days: '0123456' };
+    const name = cols.find(x => x.id === cid).name;
+    modal(`Curfew for ${name}`, `<p class="mut small">Apps set to ⏰ Curfew are blocked on this device during this window. Windows can cross midnight (22:00 → 06:00).</p>
+      <div class="days">${DAYS.map((d, i) => `<label><input type="checkbox" name="days[]" value="${i}" ${c.days.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div>
+      <div class="row"><label>From<input type="time" name="start" value="${c.start}"></label><label>To<input type="time" name="end" value="${c.end}"></label></div>
+      ${cid ? `<label class="row">${sw(!fw.curfews[cid], 'name="inherit"')} Use the All devices curfew (${esc(curfewText(cf(0)))})</label>` : ''}`, 'Save', async f => {
+      await post('/api/appfw/curfew', { client_id: cid, start: f.start, end: f.end, days: f.days.join(''), inherit: f.inherit });
+      toast('Curfew saved'); route();
+    });
+  });
+}
 
 /* ---------------- Groups ---------------- */
 PAGES.groups = async v => {
