@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 """Blocklist ("gravity") download, parsing and fast suffix matching."""
 import io
 import logging

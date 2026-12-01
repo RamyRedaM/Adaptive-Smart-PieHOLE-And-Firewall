@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 """Runtime settings editable from the admin console (stored in DB, applied over piehole.toml)."""
 import json
 import re

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 """Network firewall: MAC blocking and DNS-bypass prevention.
 
 Two enforcement modes:

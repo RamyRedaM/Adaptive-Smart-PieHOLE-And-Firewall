@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 """Configuration loading with safe defaults."""
 import tomllib
 from types import SimpleNamespace

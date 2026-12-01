@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 """Ad/tracker domain classifier.
 
 Score 0..99 built from five independent signals:

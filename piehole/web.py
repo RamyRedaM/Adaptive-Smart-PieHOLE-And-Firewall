@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 """Smart PieHOLE admin console: REST API + single-page web app."""
 import hmac
 import ipaddress

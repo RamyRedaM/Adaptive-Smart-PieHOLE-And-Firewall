@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 # Smart PieHOLE firewall self-test (safe on a live system).
 # Builds a throw-away virtual network: client --veth-- [br-ph bridge + nftables] --veth-- router
 # in separate network namespaces, then checks that MAC blocking and DNS enforcement really drop packets.

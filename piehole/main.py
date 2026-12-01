@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 """Entry point: python -m piehole.main -c /etc/smart-piehole/piehole.toml"""
 import argparse
 import datetime as dt

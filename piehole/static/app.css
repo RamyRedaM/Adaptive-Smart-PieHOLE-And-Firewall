@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later | Copyright (C) 2026 Ramy Reda */
 :root{--r:10px;--side:236px}
 [data-theme=dark]{--bg:#0d1117;--bg2:#121820;--card:#161d27;--line:#253040;--txt:#e6edf3;--mut:#8b98a8;--hov:#1d2633;
  --acc:#22c55e;--acc2:#16a34a;--red:#f05d5d;--amb:#e3a32b;--blu:#4f9cf7;--pur:#a78bfa;--cyan:#22d3ee;--shadow:0 6px 24px #0007}

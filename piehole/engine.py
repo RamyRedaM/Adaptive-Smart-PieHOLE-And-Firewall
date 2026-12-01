@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 """Decision engine shared by the DNS server, admin console and hardware."""
 import logging
 import os

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 """App / service catalog used by the app firewall, parental controls and schedules.
 
 Each app maps to the domains (and their subdomains) its client uses. Blocking an app blocks

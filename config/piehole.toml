@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Smart PieHOLE configuration (Raspberry Pi 5)
 # Edit, then: sudo systemctl restart smart-piehole
 

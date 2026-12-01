@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 """Front-panel hardware on the Pi 5 GPIO header: 3 LEDs, 1 button, SSD1306 OLED.
 
 Works headless: if gpiozero / luma.oled or the parts are missing, it logs and carries on.

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 # Smart PieHOLE: put the Raspberry Pi 5 in-line as a transparent firewall bridge.
 #
 #   ISP router  ──(built-in Ethernet)──  [ Pi 5 : br0 ]  ──(USB 3 Gigabit adapter)──  Wi-Fi AP / switch  ── devices

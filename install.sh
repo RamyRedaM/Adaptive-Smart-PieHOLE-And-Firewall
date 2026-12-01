@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 # Smart PieHOLE installer for Raspberry Pi 5 (Raspberry Pi OS Bookworm/Trixie 64-bit)
 # Usage:  sudo ./install.sh
 set -euo pipefail

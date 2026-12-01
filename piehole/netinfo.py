@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 """Network device discovery (ARP -> MAC, router PTR -> hostname) and Raspberry Pi system metrics."""
 import glob
 import logging

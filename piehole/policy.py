@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 """Per-group / per-device policy: allow & deny rules, adlist assignment, service blocking, schedules.
 
 Evaluation order for a query from device D (first match wins):

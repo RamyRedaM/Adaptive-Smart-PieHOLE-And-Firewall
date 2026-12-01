@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Ramy Reda
 """DNS front end (UDP + TCP) with caching, upstream failover and CNAME inspection."""
 import logging
 import threading

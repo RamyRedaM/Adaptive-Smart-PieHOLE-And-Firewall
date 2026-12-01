@@ -2,6 +2,10 @@
 
 **A self-learning, network-wide DNS ad blocker and parental firewall for the Raspberry Pi 5 (8 GB), with a full web admin console.**
 
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+![Platform: Raspberry Pi 5](https://img.shields.io/badge/Platform-Raspberry%20Pi%205-c51a4a)
+![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab)
+
 It starts from the well-known public ad/tracker blocklists, then **discovers new ad domains on its own**
 as your devices query them, adds them to the block list automatically, and learns from every correction
 you make. On top of that, the admin console lets you control the whole network **per device**: block a site
@@ -585,4 +589,18 @@ password change, every API endpoint, the app firewall (block / curfew / allow / 
 
 ## License
 
-MIT © 2026 Ramy Reda. Chart.js is bundled under its MIT license.
+Copyright (C) 2026 Ramy Reda
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+**GNU General Public License** as published by the Free Software Foundation, either **version 3** of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but **WITHOUT ANY WARRANTY**; without even the
+implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [LICENSE](LICENSE) file for details.
+
+In short: you may use, study, share and modify Smart PieHOLE, including commercially, but if you distribute it or
+a modified version, you must release the source code under the same GPL-3.0 license and keep the copyright notices.
+
+**Third-party component:** `piehole/static/chart.umd.min.js` is [Chart.js](https://www.chartjs.org/),
+Copyright (c) Chart.js Contributors, distributed under the MIT License (GPL-compatible). Python dependencies
+(dnslib, Flask, tldextract, luma.oled) are installed from PyPI under their own licenses.

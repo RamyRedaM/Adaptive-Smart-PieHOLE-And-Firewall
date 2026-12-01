@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later | Copyright (C) 2026 Ramy Reda */
 /* Smart PieHOLE admin console (vanilla JS + Chart.js) */
 'use strict';
 const S = { charts: [], timers: [], groups: [], clients: [], devices: [], range: 24, status: {} };
